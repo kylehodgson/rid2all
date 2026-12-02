@@ -7,6 +7,7 @@ mode changes.
 """
 
 import logging
+import os
 import threading
 import time
 
@@ -19,8 +20,13 @@ log = logging.getLogger("rid2all.source")
 
 class MavlinkSource:
     def __init__(self, device: str, baud: int, on_odid, on_adsb,
-                 reconnect_delay: float = 5.0):
+                 reconnect_delay: float = 5.0, find_devices=None):
+        # find_devices: when the device was auto-discovered, re-run discovery
+        # on every (re)connect so a radio plugged in (or replugged) later is
+        # picked up without restarting the daemon.
         self.device = device
+        self.find_devices = find_devices
+        self._waiting = False
         self.baud = baud
         self.on_odid = on_odid
         self.on_adsb = on_adsb
@@ -37,6 +43,10 @@ class MavlinkSource:
     def run(self):
         """Blocking connect/parse loop with reconnect. Returns on stop."""
         while not self._stopping.is_set():
+            if not self._device_present():
+                self._stopping.wait(self.reconnect_delay)
+                continue
+            conn = None
             try:
                 conn = mavutil.mavlink_connection(self.device, self.baud)
                 conn.wait_heartbeat(timeout=30)
@@ -49,10 +59,29 @@ class MavlinkSource:
                               type(exc).__name__, exc, self.reconnect_delay)
                 self._stopping.wait(self.reconnect_delay)
             finally:
-                try:
-                    conn.close()
-                except Exception:  # noqa: BLE001
-                    pass
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+
+    def _device_present(self) -> bool:
+        """True when there is a device to open. Logs the wait once, not every retry."""
+        if self.find_devices is not None:
+            found = self.find_devices()
+            if found and found[0] != self.device:
+                log.info("radio found: %s", found[0])
+            self.device = found[0] if found else ""
+        is_path = self.device.startswith("/")
+        if self.device and (not is_path or os.path.exists(self.device)):
+            self._waiting = False
+            return True
+        if not self._waiting:
+            log.warning("waiting for the radio (%s) -- plug in the DroneScout; "
+                        "checking every %.0fs", self.device or "no /dev/serial/by-id/* "
+                        "or /dev/ttyACM* yet", self.reconnect_delay)
+            self._waiting = True
+        return False
 
     def _read_loop(self, conn):
         last_stats = time.time()

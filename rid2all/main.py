@@ -24,7 +24,7 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     dl = math.radians(lon2 - lon1)
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 6371000.0 * 2 * math.asin(math.sqrt(a))
-from .config import load_config
+from .config import ConfigError, list_devices, load_config
 from .db import RIDDbWriter
 from .sbs import SBSManager, encode_message
 from .source import MavlinkSource
@@ -49,6 +49,7 @@ class Daemon:
         self.source = MavlinkSource(
             cfg["source"]["device"], cfg["source"]["baud"],
             on_odid=self._on_odid, on_adsb=self._on_adsb,
+            find_devices=None if cfg["source"].get("device_from_env") else list_devices,
         )
         self._stopping = threading.Event()
         self.last_pos_emit: dict[str, float] = {}
@@ -121,8 +122,9 @@ class Daemon:
 
     def run(self):
         self.sbs.start()
-        log.info("rid2all %s starting (source %s@%d)",
-                 __version__, self.cfg["source"]["device"], self.cfg["source"]["baud"])
+        log.info("rid2all %s starting", __version__)
+        for note in self.cfg.get("notes", []):
+            log.info("config: %s", note)
         source_thread = threading.Thread(target=self.source.run, daemon=True,
                                          name="mavlink-source")
         source_thread.start()
@@ -149,13 +151,22 @@ class Daemon:
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="rid2all",
-        description="Remote ID to anything: DroneScout radio to SBS/tracking networks")
-    parser.add_argument("-c", "--config", help="path to config.toml")
+        description="Remote ID to anything: DroneScout radio to SBS/tracking networks. "
+                    "Configured by environment variables (RID2ALL_CONFIG, RID2ALL_DEVICE, "
+                    "...); see rid2all.env.example.")
+    parser.add_argument("-c", "--config", help=argparse.SUPPRESS)
     parser.add_argument("-V", "--version", action="version",
                         version=f"rid2all {__version__}")
     args = parser.parse_args(argv)
+    if args.config:
+        parser.exit(2, "rid2all: config.toml was removed in 0.2 -- configure with "
+                       "environment variables instead (RID2ALL_CONFIG=sbs,<host>,<port>; "
+                       "see rid2all.env.example)\n")
 
-    cfg = load_config(args.config)
+    try:
+        cfg = load_config()
+    except ConfigError as exc:
+        parser.exit(2, f"rid2all: {exc}\n")
     _setup_logging(cfg["log"]["level"])
 
     daemon = Daemon(cfg)
