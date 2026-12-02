@@ -1,7 +1,7 @@
 # Contributing to rid2all
 
 Thanks for your interest — rid2all is deliberately small (a handful of Python
-modules, no third-party runtime dependencies beyond the standard library), so
+modules, no runtime dependencies beyond pymavlink and pyserial), so
 contributions should stay that way.
 
 ## How this repo fits in
@@ -30,24 +30,29 @@ unilaterally. The same drone must map to the same ICAO everywhere, forever.
 
 ## Dev setup
 
-Python 3.10+ (3.11+ enables the native `tomllib` path; earlier versions fall
-back gracefully):
+Python 3.10+:
 
 ```sh
 git clone https://github.com/kylehodgson/rid2all && cd rid2all
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e .          # pymavlink is the only runtime dependency
-cp config.example.toml config.toml
-# edit config.toml: device path + push targets
-python -m rid2all
+pip install -e '.[test]'
+pytest -q tests                      # unit tests, no hardware needed
+RID2ALL_CONFIG=listen,30003 python -m rid2all
 ```
 
-Testing without a radio: the `source.device` value is passed straight to
-pymavlink's `mavlink_connection`, which also accepts file paths (replay a
-captured raw MAVLink stream) and `udp:`/`tcp:` endpoints — so you can develop
-and exercise the full parse→track→SBS pipeline without hardware. If you've
-got a DroneScout radio, capture a few minutes of both message modes
-(OPEN_DRONE_ID_MESSAGE_PACK and ADSB_VEHICLE) before changing the parsers.
+Configuration is environment variables only (see `rid2all.env.example` and
+`rid2all/config.py`). Keep it that way: it is how the docker ADS-B community
+configures everything, and one-line `RID2ALL_CONFIG` constructs mirror
+ultrafeeder's `ULTRAFEEDER_CONFIG`.
+
+Testing without a radio: `RID2ALL_DEVICE` is passed straight to pymavlink's
+`mavlink_connection`, which also accepts file paths (replay a captured raw
+MAVLink stream) and `tcp:`/`udp:` endpoints. `tests/smoke/fake_dronescout.py`
+serves a simulated drone over TCP, and `tests/smoke/run.sh` runs the
+published ultrafeeder snippet against the real ultrafeeder image with that
+fake radio (needs docker compose). If you've got a DroneScout radio, capture
+a few minutes of both message modes (OPEN_DRONE_ID_MESSAGE_PACK and
+ADSB_VEHICLE) before changing the parsers.
 
 ## Pull requests
 

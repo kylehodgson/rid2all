@@ -7,7 +7,9 @@ Wants=network-online.target
 Type=simple
 User=rid2all
 Group=plugdev
-ExecStart=/opt/rid2all/venv/bin/rid2all -c /etc/rid2all/config.toml
+# Settings: see rid2all.env.example (all optional; '-' = file may be absent)
+EnvironmentFile=-/etc/rid2all/rid2all.env
+ExecStart=/opt/rid2all/venv/bin/rid2all
 Restart=always
 RestartSec=5
 # Serial device access: the service user must be in the group that owns
