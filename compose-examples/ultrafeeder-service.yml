@@ -1,62 +1,31 @@
-# Drop-in rid2all service for an existing ultrafeeder docker-compose stack.
+# rid2all for an ultrafeeder (sdr-enthusiasts) docker compose stack.
 #
-# Paste this service into the same docker-compose.yml as your ultrafeeder
-# container (it joins the stack's default network, so the service name
-# "rid2all" resolves automatically). No host port mapping is needed unless
-# you also want to consume the SBS stream from outside Docker.
+# Paste the rid2all block below into the `services:` section of the
+# docker-compose.yml that runs your ultrafeeder (e.g. /opt/adsb), then:
 #
-# Two integration options — pick ONE (see README §ultrafeeder):
+#   docker compose up -d
 #
-#   A) rid2all PUSHES into ultrafeeder (documented ultrafeeder feature):
-#      - here: set the push target to ultrafeeder:32006 (in config.toml)
-#      - on the ultrafeeder service, add:
-#          READSB_NET_SBS_INPUT_PORT=32006
+# That's it: no config file, no .env changes. rid2all finds the radio
+# (/dev/serial/by-id/* or /dev/ttyACM*) and, because it shares the compose
+# network with ultrafeeder, pushes drones into ultrafeeder's SBS input
+# (port 32006, always on). Drones then show on your tar1090 map with FFxxxx
+# hexes. `docker logs rid2all` shows what it found.
 #
-#   B) ultrafeeder CONNECTS to rid2all's listener:
-#      - here: keep [[sbs.listen]] port 30003 (default config)
-#      - on the ultrafeeder service, add:
-#          READSB_NET_CONNECTOR=rid2all,30003,sbs_in
-#        (sbs_in is verified in upstream wiedehopf/readsb help.h; ultrafeeder
-#        passes READSB_NET_CONNECTOR straight through to readsb)
+# To send drones somewhere else too, uncomment RID2ALL_CONFIG and list every
+# destination on one line, separated by `;` (see rid2all.env.example).
 
 services:
   rid2all:
-    image: ghcr.io/kylehodgson/rid2all:latest
-    # or build from a local clone instead:
-    # build: ./rid2all
+    image: ghcr.io/kylehodgson/rid2all:0.2.0
     container_name: rid2all
+    hostname: rid2all
     restart: unless-stopped
-    group_add:
-      - "${RID2ALL_TTY_GID:?set RID2ALL_TTY_GID in .env: stat -c %g /dev/ttyACM0}"
-    devices:
-      - /dev/ttyACM0:/dev/ttyACM0
+    # Serial access to the radio. 166 = USB ACM serial devices (/dev/ttyACM*);
+    # mounting /dev lets the radio be unplugged/replugged without a restart.
+    device_cgroup_rules:
+      - "c 166:* rwm"
     volumes:
-      - ./rid2all/config.toml:/data/config.toml:ro
-      - rid-db:/rid-db
-    # Option B only — expose the listener to the host (not needed when
-    # ultrafeeder connects over the compose network):
-    # ports:
-    #   - "30003:30003"
-
-# --- and on the ultrafeeder service, add: ---
-#
-#   environment:
-#     # ... existing env ...
-#     - READSB_NET_SBS_INPUT_PORT=32006
-#     # Drone icon + Type code/Reg in tar1090 (rid2all db export, [db] output).
-#     # CONTAINER path — the volume below maps the host dir to /rid-db.
-#     - READSB_EXTRA_ARGS=--db-file=/rid-db/db.csv.gz
-#   volumes:
-#     - rid-db:/rid-db:ro
-#
-# and declare the shared volume at the bottom of the stack's compose file:
-#
-# volumes:
-#   rid-db:
-#
-# If the station also has an SDR (real aircraft), keep standard db lookups:
-# copy the base db into the shared dir and set [db] base in config.toml:
-#   docker cp ultrafeeder:/usr/local/share/tar1090/aircraft.csv.gz ./rid-db/base-aircraft.csv.gz
-
-volumes:
-  rid-db:
+      - /dev:/dev:ro
+    environment:
+      - TZ=${FEEDER_TZ:-UTC}
+      # - RID2ALL_CONFIG=sbs,ultrafeeder,32006;sbs,<another-host>,<port>

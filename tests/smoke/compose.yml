@@ -1,0 +1,35 @@
+# Smoke test: real ultrafeeder + rid2all (from the published snippet) + a
+# fake DroneScout. Run via tests/smoke/run.sh.
+name: rid2all-smoke
+
+services:
+  ultrafeeder:
+    image: ghcr.io/sdr-enthusiasts/docker-adsb-ultrafeeder@sha256:180a86e59300dc69071cb19a9ab3a07a9979966e68121021a3fe50310a755cee
+    container_name: rid2all-smoke-ultrafeeder
+    hostname: ultrafeeder
+    profiles: [ultrafeeder]
+    environment:
+      - READSB_LAT=43.65
+      - READSB_LON=-79.38
+      - TZ=UTC
+    tmpfs:
+      - /run:exec,size=64M
+      - /var/log
+
+  fake-dronescout:
+    image: rid2all:smoke
+    container_name: rid2all-smoke-fake
+    entrypoint: ["python", "/smoke/fake_dronescout.py"]
+    volumes:
+      - ./fake_dronescout.py:/smoke/fake_dronescout.py:ro
+
+  rid2all:
+    # exactly the service users paste -- only the image and the radio differ
+    extends:
+      file: ../../compose-examples/ultrafeeder-service.yml
+      service: rid2all
+    image: rid2all:smoke
+    container_name: rid2all-smoke-rid2all
+    environment:
+      - RID2ALL_DEVICE=tcp:fake-dronescout:5760
+    depends_on: [fake-dronescout]
