@@ -62,3 +62,31 @@ def test_by_id_name_with_colons_opens_the_real_node(tmp_path):
     assert open_target(str(link)) == str(node.resolve())
     assert ":" not in open_target(str(link))
     assert open_target("tcp:fake-dronescout:5760") == "tcp:fake-dronescout:5760"
+
+
+def test_unplugged_radio_ends_the_read_loop_so_run_reconnects():
+    # pyserial raises SerialException (an OSError) on every read once the
+    # radio is unplugged; looping on the dead fd never recovers. Seen on a Pi.
+    import serial
+
+    class DeadPort:
+        def recv_match(self):
+            raise serial.SerialException("device reports readiness to read but returned no data")
+
+    with pytest.raises(OSError):
+        _source()._read_loop(DeadPort())
+
+
+def test_wire_noise_does_not_end_the_read_loop():
+    src = _source()
+    calls = []
+
+    class NoisyPort:
+        def recv_match(self):
+            calls.append(1)
+            if len(calls) >= 3:
+                src.stop()
+            raise ValueError("bad crc")
+
+    src._read_loop(NoisyPort())     # returns on stop, does not raise
+    assert len(calls) == 3

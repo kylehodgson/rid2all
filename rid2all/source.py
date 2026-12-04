@@ -63,6 +63,12 @@ class MavlinkSource:
                 conn.wait_heartbeat(timeout=30)
                 log.info("opened %s @ %d, heartbeat ok", self.device, self.baud)
                 self._read_loop(conn)
+            except OSError as exc:  # unplugged, permission denied, ... (SerialException is an OSError)
+                if self._stopping.is_set():
+                    break
+                log.warning("radio unavailable (%s), reconnecting in %.0fs",
+                            exc, self.reconnect_delay)
+                self._stopping.wait(self.reconnect_delay)
             except Exception as exc:  # noqa: BLE001 - keep the daemon alive
                 if self._stopping.is_set():
                     break
@@ -101,6 +107,10 @@ class MavlinkSource:
             try:
                 msg = conn.recv_match()
             except Exception as exc:  # noqa: BLE001 - wire noise is expected
+                if isinstance(exc, OSError):
+                    # the port itself failed (radio unplugged): this fd is dead,
+                    # let run() close it and rediscover the radio
+                    raise
                 consecutive_errors += 1
                 if consecutive_errors % 50 == 1:
                     log.warning("frame decode error: %s", exc)
