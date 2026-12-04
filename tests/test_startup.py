@@ -5,7 +5,7 @@ import logging
 import pytest
 
 from rid2all.main import main
-from rid2all.source import MavlinkSource
+from rid2all.source import MavlinkSource, open_target
 
 
 def test_config_flag_is_refused_with_migration_hint(capsys):
@@ -50,3 +50,15 @@ def test_explicit_missing_device_path_waits():
 def test_non_path_devices_are_not_checked_on_disk():
     # pymavlink URLs (tcp:, udpin:) are used for testing without a radio
     assert _source(device="tcp:fake-dronescout:5760")._device_present() is True
+
+
+def test_by_id_name_with_colons_opens_the_real_node(tmp_path):
+    # DroneScout (ESP32) by-id names embed a MAC address; pymavlink would
+    # read any ':' as a UDP host:port. Seen on a real Pi, 0.2.0-rc1.
+    node = tmp_path / "ttyACM0"
+    node.touch()
+    link = tmp_path / "usb-Espressif_USB_JTAG_serial_debug_unit_38:44:BE:2A:BB:88-if00"
+    link.symlink_to(node)
+    assert open_target(str(link)) == str(node.resolve())
+    assert ":" not in open_target(str(link))
+    assert open_target("tcp:fake-dronescout:5760") == "tcp:fake-dronescout:5760"

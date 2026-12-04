@@ -18,6 +18,17 @@ from . import odid
 log = logging.getLogger("rid2all.source")
 
 
+def open_target(device: str) -> str:
+    """What to hand pymavlink for `device`.
+
+    /dev/serial/by-id names embed the USB serial number, which for the
+    DroneScout's ESP32 is a MAC address with colons. pymavlink treats any
+    string containing ':' as a UDP host:port, so open the real node
+    (/dev/ttyACM0) the symlink points at. pymavlink URLs (tcp:...) pass through.
+    """
+    return os.path.realpath(device) if device.startswith("/") else device
+
+
 class MavlinkSource:
     def __init__(self, device: str, baud: int, on_odid, on_adsb,
                  reconnect_delay: float = 5.0, find_devices=None):
@@ -48,7 +59,7 @@ class MavlinkSource:
                 continue
             conn = None
             try:
-                conn = mavutil.mavlink_connection(self.device, self.baud)
+                conn = mavutil.mavlink_connection(open_target(self.device), self.baud)
                 conn.wait_heartbeat(timeout=30)
                 log.info("opened %s @ %d, heartbeat ok", self.device, self.baud)
                 self._read_loop(conn)
